@@ -5,7 +5,6 @@ from __future__ import annotations
 import struct
 
 _MAGIC = b"ABRS"
-_CAPACITY = 5
 _BUCKETS = 8
 
 
@@ -33,20 +32,21 @@ def _byte(value):
 def fit(samples):
     if not samples:
         raise ValueError("samples are required")
-    totals = [[0.0] * _BUCKETS for _ in range(_CAPACITY)]
-    counts = [[0] * _BUCKETS for _ in range(_CAPACITY)]
+    capacity = 1 + max(int(item["c"]) for item in samples)
+    totals = [[0.0] * _BUCKETS for _ in range(capacity)]
+    counts = [[0] * _BUCKETS for _ in range(capacity)]
     grand_total = 0.0
     for item in samples:
         cls = int(item["c"])
         bucket = _bucket(item["v"])
         value = float(item["y"])
         grand_total += value
-        if 0 <= cls < _CAPACITY:
+        if 0 <= cls < capacity:
             totals[cls][bucket] += value
             counts[cls][bucket] += 1
     fallback = _byte(grand_total / len(samples))
     table = []
-    for cls in range(_CAPACITY):
+    for cls in range(capacity):
         row = []
         for bucket in range(_BUCKETS):
             count = counts[cls][bucket]
@@ -62,7 +62,7 @@ def score(model, queries):
     for query in queries:
         cls = int(query["c"])
         bucket = _bucket(query["v"])
-        if 0 <= cls < _CAPACITY:
+        if 0 <= cls < len(table):
             out.append(table[cls][bucket] / 255.0)
         else:
             out.append(fallback)
@@ -77,12 +77,13 @@ def serialize(model):
 def deserialize(data):
     if len(data) < 5 or data[:4] != _MAGIC:
         raise ValueError("bad payload header")
-    if len(data) != 5 + _CAPACITY * _BUCKETS:
+    rows, remainder = divmod(len(data) - 5, _BUCKETS)
+    if remainder or rows < 1:
         raise ValueError("bad payload length")
     fallback = data[4]
     table = []
     offset = 5
-    for _ in range(_CAPACITY):
+    for _ in range(rows):
         table.append(list(data[offset:offset + _BUCKETS]))
         offset += _BUCKETS
     return {"table": table, "fallback": fallback}
